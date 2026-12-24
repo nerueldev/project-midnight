@@ -154,6 +154,39 @@
         gap: 24px;
         padding-left: 4px;
       }
+      .maps {
+        display: flex;
+        gap: 3px;
+        padding: 4px;
+        margin: 0 0 20px 2px;
+        border: 1px solid #f0f8ff2e;
+        border-radius: 30px;
+        background: #0a112663;
+        backdrop-filter: blur(13px);
+        text-shadow: none;
+      }
+      .maps button {
+        height: 33px;
+        padding: 0 15px 0 12px;
+        gap: 7px;
+        border-radius: 20px;
+        color: #d3def0;
+        font-size: 13px;
+      }
+      .maps svg {
+        width: 15px;
+        height: 15px;
+      }
+      .maps button:not(.active):hover {
+        background: #ffffff1c;
+        color: white;
+      }
+      .maps button.active {
+        background: #f3fbff;
+        color: #101625;
+        font-weight: 600;
+        cursor: default;
+      }
       .start {
         height: 49px;
         padding: 0 27px 0 23px;
@@ -470,6 +503,9 @@
         .actions {
           gap: 14px;
         }
+        .maps {
+          margin-bottom: 15px;
+        }
         .start {
           font-size: 14px;
           height: 44px;
@@ -502,8 +538,19 @@
           ><time>03:00</time><i></i>TOKYO
         </div>
         <h1 lang="ja">
-          雨上がり<span class="seal">夜<br />歩</span>
+          <span id="title">雨上がり</span><span class="seal" id="seal">夜<br />歩</span>
         </h1>
+        <div class="maps" id="maps" role="group" aria-label="맵 선택">
+          <button data-map="original">
+            <svg viewBox="0 0 24 24"><path d="M12 3Q19 11 19 15A7 7 0 0 1 5 15Q5 11 12 3Z" /></svg>오리지널</button
+          ><button data-map="christmas">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M12 2V22M3.3 7L20.7 17M3.3 17L20.7 7M9 3.5L12 6L15 3.5M9 20.5L12 18L15 20.5M3 11L6.6 9L6 4.8M21 13L17.4 15L18 19.2M3 13L6.6 15L6 19.2M21 11L17.4 9L18 4.8"
+              /></svg
+            >크리스마스
+          </button>
+        </div>
         <div class="actions">
           <button class="start" id="start">
             <svg viewBox="0 0 24 24"><path d="M5 4Q5 2 7 3L20 11Q21 12 20 13L7 21Q5 22 5 20Z" /></svg
@@ -579,9 +626,18 @@
       </div>
     </div>
     <div class="layer" id="load">
-      <strong>雨上がり</strong><i></i><span id="message">거리에 불을 켜는 중</span>
+      <strong id="loadTitle">雨上がり</strong><i></i><span id="message">거리에 불을 켜는 중</span>
     </div>
     <script>
+      // The map is chosen by URL: no parameter is the original, ?map=christmas is the snowy one.
+      if (new URLSearchParams(location.search).get("map") === "christmas") {
+        document.documentElement.dataset.map = "christmas";
+        document.title = "雪あかり · 눈 내리는 크리스마스의 도쿄";
+        document.getElementById("title").textContent = "雪あかり";
+        document.getElementById("loadTitle").textContent = "雪あかり";
+        document.getElementById("seal").innerHTML = "聖<br />夜";
+        document.getElementById("message").textContent = "거리에 눈이 쌓이는 중";
+      }
       window.addEventListener("error", (e) => {
         if (!window.ok)
           document.getElementById("message").textContent =
@@ -4452,6 +4508,8 @@ const el = (id) => document.getElementById(id),
   PI = Math.PI,
   TAU = 2 * PI,
   { sin, cos, min, max, sqrt, floor, abs, hypot, round, pow, atan2 } = Math;
+// 'christmas' lays snow, lights and carols over the same city; every branch is gated by this flag.
+const xmas = document.documentElement.dataset.map === 'christmas';
 let seed = 223;
 function rand() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -4514,8 +4572,10 @@ const walls = [],
 const worldSize = 242;
 const road = canvas(4096, 4096),
   shade = canvas(2048, 2048),
-  wash = canvas(2048, 2048);
-for (let ctx of [road, shade, wash]) {
+  wash = canvas(2048, 2048),
+  ruts = xmas ? canvas(2048, 2048) : null;
+for (let ctx of [road, shade, wash, ruts]) {
+  if (!ctx) continue;
   let n = ctx.canvas.width;
   ctx.scale(n / worldSize, n / worldSize);
   ctx.translate(worldSize / 2, worldSize / 2);
@@ -4729,6 +4789,7 @@ function poster(i) {
       110,
     );
     for (let j = 0; j < 26; j++) rect(a, 15 + j * 3.8, 172, rr(1, 3), 5, c);
+    if (xmas) holidayPoster(a, w, h, i);
   });
 }
 const drinks = [
@@ -4954,6 +5015,7 @@ const uniform = (value) => ({ value }),
 const groundMap = tex(road, false, 4),
   aoMap = tex(shade),
   spill = tex(wash);
+const rutMap = xmas ? tex(ruts, false, 4) : null;
 const common = {
   ntex: noiseU,
   time: clock,
@@ -4967,6 +5029,7 @@ function shader(vertexShader, fragmentShader, uniforms = {}, options = {}) {
     uniforms: { ...common, ...uniforms },
     vertexShader,
     fragmentShader,
+    defines: xmas ? { SNOW: 1 } : {},
     ...options,
   });
 }
@@ -4982,10 +5045,26 @@ const air = `
  float hmist=exp(-abs(pos.y-1.5)*.22);
  vec3 airColor=mix(vec3(.031,.081,.163),vec3(.017,.021,.075),smoothstep(0.,.49,h));
  airColor+=vec3(.044,.039,.05)*hmist;
+ #ifdef SNOW
+ airColor=mix(airColor,vec3(.088,.092,.15),.42);
+ #endif
  float m=texture2D(ntex,vec2((dir.x+dir.z)*.008,dir.y*.025)+vec2(time*.003,0.)).b;
  airColor*=.73+.46*m;
  return c*(1.-veil)+airColor*veil;
  }
+ #ifdef SNOW
+ // Snow picks up the night ambient plus whatever the shop lights spill around it
+ vec3 snowLit(vec3 l,float y){
+ return vec3(.8,.87,.97)*(vec3(.058,.082,.138)+l*l*.6*exp(-max(0.,y-.4)*.26));
+ }
+ // 1 where snow lies, 0 where wheels and warm ground have melted it back to wet asphalt
+ float snowAt(vec3 grain,vec3 bumps,vec3 m,float walk,float rut){
+ float n=bumps.b*.46+m.b*.38+grain.g*.24-.04;
+ float lane=smoothstep(.0,.13,n-.33-rut*.52);
+ float side=smoothstep(.0,.1,n-.27-rut*.3);
+ return mix(lane,side,smoothstep(.2,.4,walk));
+ }
+ #endif
 `;
 const cityMat = shader(
   `
@@ -5026,6 +5105,23 @@ const cityMat = shader(
  grit+=.46*(stains-.5);
  color*=max(.14,1.+grit*(1.-ss(col.a*.7)));
  if(m>.5 && m<4.9) color*=.59+.41*smoothstep(.0,.19,min(tc.y,1.-tc.y)+.06*gr.g);
+ #ifdef SNOW
+ // Settle on upward faces and drift against wall bases. m=.25 marks swept or sheltered surfaces.
+ // Most fragments are bare walls, so they skip the lookups; explicit lod keeps the branch seam-free.
+ vec3 up=gl_FrontFacing?n:-n;
+ bool level=up.y>.18&&vWorld.y>.04,foot=abs(up.y)<.4&&vWorld.y<.34;
+ if((level||foot)&&col.a<1.1&&(m<.2||m>.3)){
+ float lod=log2(1.+distance(vWorld,cameraPosition)*.6);
+ float fluff=textureLod(ntex,vWorld.xz*.37+vWorld.y*.09,lod).g,s;
+ if(level)s=smoothstep(.46,.7,up.y+(fluff-.5)*.55);
+ else{
+ float bank=.075+.16*(textureLod(ntex,vWorld.xz*.11,lod).b-.4)+.03*(fluff-.5);
+ s=(1.-smoothstep(.2,.4,abs(up.y)))*(1.-smoothstep(bank*.8,bank+.012,vWorld.y));
+ }
+ vec3 spilled=textureLod(spill,vWorld.xz/242.+.5,0.).rgb;
+ color=mix(color,snowLit(spilled,vWorld.y)*(.86+.3*fluff),s*(1.-smoothstep(.5,1.1,col.a)));
+ }
+ #endif
  }
  gl_FragColor=vec4(fog(color,vWorld),1.);
  }
@@ -5043,6 +5139,9 @@ const skyMat = shader(
  float b=texture2D(ntex,uv*.44-time*.0003).g;
  float k=smoothstep(.0,.78,d.y);
  vec3 c=mix(vec3(.084,.134,.227),vec3(.003,.006,.022),sqrt(k));
+ #ifdef SNOW
+ c=mix(vec3(.118,.135,.215),vec3(.026,.032,.072),sqrt(k));
+ #endif
  c*=.66+.56*a+.13*b;
  gl_FragColor=vec4(c,1.);}`,
   {},
@@ -5057,7 +5156,7 @@ const wet = shader(
   air +
     `
  varying vec3 vWorld;
- uniform sampler2D image,paint,shadowMap;
+ uniform sampler2D image,paint,shadowMap,rutMap;
  float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.005837))));}
  vec2 ripple(vec2 p){
  vec2 id=floor(p);float h=hash(id);vec2 f=fract(p)-.5+.52*(vec2(h,hash(id+3.2))-.5);
@@ -5086,12 +5185,19 @@ const wet = shader(
  float rough=mix(.97,.095,puddle)+walk*.18+.45*line;
  vec2 offset=vec2(grain.g-.5,rock)*vec2(.039,.18)*rough;
  offset+=(bumps.rg-.5)*vec2(.023,.072)*rough+(m.rg-.5)*.009;
+ #ifndef SNOW
  if(fine>.5&&dist<19.)offset+=.024*ripple(p*1.21)*(.34+puddle);
+ #endif
  offset*=min(1.,7./dist);
  vec2 q=uv+offset;
  float width=(.002+.005*rough)*min(1.,6./dist);
  vec3 reflection=texture2D(image,clamp(q,.002,.998)).rgb;
- if(fine>.5){
+ bool blur=fine>.5;
+ #ifdef SNOW
+ float snow=snowAt(grain,bumps,m,walk,texture2D(rutMap,pos).r);
+ blur=blur&&snow<.9;
+ #endif
+ if(blur){
  reflection*=.38;
  reflection+=.155*(texture2D(image,q+width*vec2(1.,1.7)).rgb+texture2D(image,q-width*vec2(1.,1.7)).rgb+texture2D(image,q+width*vec2(1.6,-2.4)).rgb+texture2D(image,q-width*vec2(1.6,-2.4)).rgb);
  }
@@ -5103,10 +5209,24 @@ const wet = shader(
  float shine=mix(.57,1.07,puddle)*(1.-.53*line-.48*walk)*fresnel;
  vec3 base=fog(diffuse,vWorld);
  vec3 c=base*.8+reflection*shine*(1.+rock*.86);
+ #ifdef SNOW
+ float mound=(bumps.r-.5)*.34+(grain.g-.5)*.2+(grain.b-.5)*.1;
+ vec3 powder=snowLit(lighting,0.)*(1.+mound)*(.74+.26*smoothstep(.2,1.,snow));
+ // A few crystals catch the light as the eye moves
+ float spark=hash(floor(p*130.));
+ powder*=1.+3.2*step(.996,spark)*step(.6,fract(spark*91.+dot(view.xz,vec2(.71,.53))))*(1.-smoothstep(2.,7.,dist));
+ c=mix(c,fog(powder,vWorld)+reflection*.035,snow);
+ ao=mix(ao,sqrt(ao),snow);
+ #endif
  c*=mix(.08,1.,ao);
  gl_FragColor=vec4(c,1.);
  }`,
-  { image: uniform(mirror.texture), paint: uniform(groundMap), shadowMap: uniform(aoMap) },
+  {
+    image: uniform(mirror.texture),
+    paint: uniform(groundMap),
+    shadowMap: uniform(aoMap),
+    rutMap: uniform(rutMap),
+  },
 );
 const plane = new T.Mesh(new T.PlaneGeometry(360, 360).rotateX(-PI / 2), wet);
 scene.add(plane);
@@ -5244,6 +5364,7 @@ function resize() {
   mirrorFrame = 0;
   detailU.value = Q;
   mist.value = [1.16, 1, 0.95][Q];
+  flakes?.geometry.setDrawRange(0, [5000, 11000, 16000][Q]);
   for (let i = 0; i < 5; i++) {
     w = max(2, rw >> (i + 1));
     h = max(2, rh >> (i + 1));
@@ -5333,7 +5454,10 @@ function soundAt(x, z, kind) {
 }
 let chunk,
   level = 0,
-  parts;
+  parts,
+  swept = 0, // set to 0.25 while drawing surfaces the snow should skip
+  front = '',
+  facade = null;
 function begin(x = 0, z = 0) {
   frame();
   originX = x;
@@ -5374,6 +5498,7 @@ function end(far = 0) {
 function quad(a, b, c, d, col, e = 0, t = null, k = 0) {
   let { pos, nor, idx, uv, col: colors } = chunk,
     j = pos.length / 3;
+  if (!k) k = swept;
   let u = b[0] - a[0],
     v = b[1] - a[1],
     w = b[2] - a[2],
@@ -5652,6 +5777,7 @@ function drink(x, z, c = 0xce1d28) {
     );
   }
   box(x, 0.044, z, 1.075, 0.088, 0.78, ink);
+  if (xmas) snowcap(x, 1.87, z, 1.05, 0.73, 0.085);
   soundAt(x, z, 'ac');
 }
 function unit(x, y, z = 0) {
@@ -5718,6 +5844,7 @@ function lantern(x, y, z, R = 0.196, lit = true) {
   }
 }
 function market(w) {
+  front = 'market';
   let W = w / 2;
   box(0, 1.8, -2.37, w, 3.6, 4.66, 0x36424d, 0.05);
   face(
@@ -5790,6 +5917,7 @@ function market(w) {
   obstacle(0, 0.32, w, 0.86, 0.12);
 }
 function bar(w, i = 0) {
+  front = 'bar';
   let W = w * 0.5,
     wood = pick([0x7e3721, 0x713e2a, 0x493231]),
     hot = chance(0.76) || i === 0;
@@ -5890,6 +6018,7 @@ const generic = [
   ['レコード', '#30203b', '#ffd93e'],
 ];
 function storefront(w, i) {
+  front = 'shop';
   let W = w / 2,
     c = pick([0x655b56, 0x968175, 0x666a71, 0x424754, 0x5d6662]),
     shut = chance(0.52),
@@ -5945,6 +6074,13 @@ function plant(x, z, s = 1, tree = false) {
   pole(x, 0, z, y, rad * 0.74, tree ? 0x898078 : 0xa05439, 0, 8, rad);
   pole(x, y * 0.85, z, y * 0.14, rad * 1.086, tree ? metal : 0xd7845c, 0, 8);
   localShadow(x, z, rad * 1.6, rad * 1.6, 0.95);
+  if (xmas) {
+    if (tree) obstacle(x, z, 0.74, 0.74);
+    // Spend the same random numbers as the leafy version so the street layout stays identical
+    for (let j = (tree ? 17 : 4) * 4; j--; ) rand();
+    aside(X(x, z) * 71 + Z(x, z) * 131, () => (tree ? streetFir(x, y, z, s) : potted(x, y, z, s)));
+    return;
+  }
   if (tree) {
     obstacle(x, z, 0.74, 0.74);
     pole(x, y, z, 2.21 * s, 0.117, 0x4d3528, 0, 7, 0.059);
@@ -5975,7 +6111,9 @@ function plant(x, z, s = 1, tree = false) {
 }
 function bench(x, z) {
   let c = 0x925434;
+  if (xmas) swept = 0.25;
   for (let j = 0; j < 5; j++) box(x, 0.464, z + (j - 2) * 0.107, 1.87, 0.056, 0.092, c, 0.035);
+  swept = 0;
   for (let j = 0; j < 4; j++)
     box(x, 0.61 + j * 0.106, z - 0.24 - j * 0.021, 1.87, 0.092, 0.066, c, 0.038);
   for (let s of [-1, 1]) {
@@ -6004,6 +6142,7 @@ function upper(w, d, floors) {
   let n = round(w / (balc ? 2.76 : 2.2)),
     a = (w - 0.71) / n,
     setback = chance(0.36) && floors >= 3 ? 1.46 : 0.01;
+  facade = { dh, balc, floors, setback };
   for (let j = 0; j < floors; j++) {
     let y = 3.5 + dh * j,
       z = j === floors - 1 ? -setback : 0;
@@ -6149,6 +6288,7 @@ function build(x, z, angle, w, d, kind = '') {
   detail(0);
   let saveSeed = seed;
   decorate(w, d, kind, floors);
+  if (xmas) dressFront(w, kind);
   seed = saveSeed;
 }
 function garden(u, v, angle, w, d) {
@@ -6418,6 +6558,7 @@ function create() {
   horizon();
   beacon();
   extraCity();
+  if (xmas) christmas();
   makeGlows();
   bake();
   console.log(
@@ -6435,8 +6576,8 @@ function create() {
 function beacon() {
   begin(1, -115);
   frame(0.13, -117);
-  let orange = 0xff5516,
-    brass = 0xfe9e3c;
+  let orange = xmas ? 0x18d860 : 0xff5516,
+    brass = xmas ? 0xffc94a : 0xfe9e3c;
   let levels = [
     [0, 11.5],
     [6, 9],
@@ -6470,7 +6611,7 @@ function beacon() {
         }
         tube(m, [-m[0], m[1], m[2]], 0.069, c, 2, 4);
       }
-    glow(0, y, 0, 0xff3b0e, 9, 1.72);
+    glow(0, y, 0, xmas ? (i % 2 ? 0xff3a2a : 0x2cff7c) : 0xff3b0e, 9, 1.72);
   }
   for (let [y, w] of [
     [29, 9.23],
@@ -6486,6 +6627,10 @@ function beacon() {
   for (let y of [29, 56, 68.6]) {
     pole(0, y, 0.71, 0.34, 0.236, red, 36);
     glow(0, y, 0.87, red, 6, 5);
+  }
+  if (xmas) {
+    star(0, 71.6, 0, 3.5, 0xffd873, 34);
+    glow(0, 71.6, 1, 0xffc451, 15, 5);
   }
   end(290);
 }
@@ -6798,7 +6943,9 @@ function weather() {
     p.renderOrder = 2;
     scene.add(p);
   }
-  points(
+  if (xmas) snowfall();
+  else
+    points(
     pos,
     extra,
     `uniform float time;uniform vec2 uRes;attribute vec3 props;varying float a;
@@ -7069,6 +7216,692 @@ function lampAir() {
   scene.add(mesh);
 }
 
+// Christmas map
+// Snow, lights and carols laid over the unchanged city. Nothing here runs on the original map.
+let flakes = null,
+  prints = null,
+  carolStep = 0;
+const bulbs = { pos: [], tint: [], props: [] },
+  mixLights = [0xff3b30, 0x35e070, 0xffc23d, 0x4aa3ff],
+  warmLights = [0xffb45c],
+  iceLights = [0xd6ecff, 0x9fd0ff],
+  powder = 0xe4ecf8;
+function aside(key, fn) {
+  // Draw with a private random stream and leave the city's own sequence untouched
+  let saved = seed;
+  seed = (floor(key * 1000) ^ 0x5bd1e995) >>> 0;
+  rand();
+  fn();
+  seed = saved;
+}
+function bulb(x, y, z, c, size = 0.11, power = 3.4) {
+  bulbs.pos.push(X(x, z), y, Z(x, z));
+  bulbs.tint.push(...rgb(c).map((v) => v * v * power));
+  bulbs.props.push(size, rand());
+}
+function strand(a, b, sag, colors, gap = 0.18, size = 0.11, cord = true) {
+  let n = max(2, round(hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / gap));
+  if (cord) wire(a, b, sag, 0.008, 0x16301f, max(3, round(n / 5)));
+  for (let i = 0; i <= n; i++) {
+    let t = i / n,
+      p = [0, 1, 2].map((j) => a[j] + (b[j] - a[j]) * t);
+    bulb(p[0], p[1] - sag * t * (1 - t) * 4 - 0.025, p[2], colors[i % colors.length], size);
+  }
+}
+function snowcap(x, y, z, w, d, h = 0.08) {
+  let n = max(1, round(w / 0.8)),
+    s = w / n;
+  for (let i = 0; i < n; i++) {
+    let v = h * (0.72 + 0.4 * abs(sin((i + 1) * 2.3 + w * 3.1)));
+    box(x + (i + 0.5) * s - w / 2, y + v / 2, z, s, v, d, powder, 0.03);
+  }
+}
+function ball(x, y, z, r, c, e = 0, n = 10, m = 6) {
+  let pt = (u, v) => {
+    let a = (TAU * u) / n,
+      b = PI * (v / m - 0.5);
+    return [x + sin(a) * cos(b) * r, y + sin(b) * r, z + cos(a) * cos(b) * r];
+  };
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < m; j++) quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1), c, e);
+}
+function star(x, y, z, R, c, e) {
+  for (let s of [-1, 1])
+    for (let i = 0; i < 10; i++) {
+      let p = (k) => {
+        let r = k % 2 ? R * 0.42 : R,
+          a = PI / 2 + (k * PI) / 5;
+        return [x + cos(a) * r, y + sin(a) * r, z];
+      };
+      let a = p(i),
+        b = p(i + 1);
+      if (s < 0) [a, b] = [b, a];
+      quad([x, y, z + s * R * 0.24], a, b, b, c, e * (i % 2 ? 1 : 0.72));
+    }
+}
+function fir(x, y, z, h, R, { sides = 9, tiers = max(4, round(h * 1.3)), lights = 40, colors = warmLights, size = 0.12 } = {}) {
+  let needles = plate('fir', 256, 256, (a, w, h) => {
+    rect(a, 0, 0, w, h * 0.5, '#24452c');
+    for (let i = 0; i < 1500; i++) {
+      let t = i / 1500,
+        x = rr(-6, w + 6),
+        y = t * h * 0.68 + rr(-14, 8),
+        len = rr(22, 58);
+      a.strokeStyle = pick(['#2c5a35', '#376b3e', '#1f4229', '#467a48', '#2f6043']);
+      if (t > 0.45 && chance(0.2)) a.strokeStyle = pick(['#dfeaf6', '#c4d6e8']);
+      a.lineWidth = rr(2.4, 5.4);
+      a.beginPath();
+      a.moveTo(x, y);
+      a.lineTo(x + rr(-15, 15), min(h - 3, y + len));
+      a.stroke();
+    }
+  });
+  let rim = (i) => R * pow(1 - i / tiers, 0.9) + 0.05,
+    total = 0;
+  for (let i = 0; i < tiers; i++) total += rim(i);
+  for (let i = 0; i < tiers; i++) {
+    let r = rim(i),
+      low = y + (h * i) / tiers,
+      high = min(y + h, low + (h / tiers) * 1.8),
+      edge = Array.from({ length: sides }, () => [low - rr(0, 0.09) * r, r * rr(0.92, 1.06)]),
+      at = (j, top) => {
+        let a = ((j + (i % 2) * 0.5) * TAU) / sides,
+          [v, q] = top ? [high, r * 0.26] : edge[j % sides];
+        return [x + sin(a) * q, v, z + cos(a) * q];
+      };
+    for (let j = 0; j < sides; j++) quad(at(j), at(j + 1), at(j + 1, 1), at(j, 1), 0xffffff, 0.05, needles);
+    let n = round((lights * r) / total);
+    for (let k = 0; k < n; k++) {
+      let a = ((k + (i * 0.618) % 1) * TAU) / n,
+        t = k % 2 ? 0.06 : 0.42,
+        q = r * (1 - 0.74 * t) + 0.035;
+      bulb(x + sin(a) * q, low + (high - low) * t, z + cos(a) * q, colors[(k + i) % colors.length], size);
+    }
+  }
+}
+function streetFir(x, y, z, s) {
+  let colors = pick([warmLights, warmLights, mixLights, iceLights]);
+  pole(x, y - 0.02, z, 0.7, 0.085, 0x4d3528, 0, 7);
+  fir(x, y + 0.3, z, 3.2 * s, 1.08 * s, { lights: 46, colors });
+  star(x, y + 0.42 + 3.2 * s, z, 0.17, 0xffd873, 2.4);
+  light(X(x, z), y + 1.1, Z(x, z) + 0.9 * s, colors === iceLights ? 0x9fd0ff : 0xffa552, 3.3, 0.62);
+}
+function potted(x, y, z, s) {
+  if (chance(0.45)) {
+    fir(x, y, z, 0.95 * s, 0.33 * s, { sides: 7, tiers: 4, lights: 13, size: 0.075, colors: pick([warmLights, mixLights]) });
+    return;
+  }
+  let bloom = plate('poinsettia', 256, 256, (a) => {
+    for (let i = 0; i < 230; i++) {
+      let r = sqrt(rand()) * 108,
+        t = rr(0, TAU),
+        outer = i < 80;
+      a.save();
+      a.translate(128 + cos(t) * r, 128 + sin(t) * r);
+      a.rotate(rr(-3, 3));
+      a.fillStyle = pick(outer ? ['#2f5a34', '#24462b', '#41743f'] : ['#e02234', '#c1172b', '#f04a4c', '#a30f24']);
+      a.beginPath();
+      a.ellipse(0, 0, rr(13, 25), rr(5, 9), 0, 0, TAU);
+      a.fill();
+      a.restore();
+    }
+    for (let i = 0; i < 16; i++) dot(a, rr(50, 206), rr(50, 206), rr(2, 4), '#ffd95e');
+  });
+  for (let j = 0; j < 4; j++) {
+    let a = rr(0, TAU),
+      r = rr(0.05, 0.2) * s,
+      u = x + cos(a) * r,
+      v = z + sin(a) * r,
+      h = y + rr(0.1, 0.34) * s,
+      b = rr(0.42, 0.6) * s;
+    face(u, h, v, b, b, 0xffffff, 0.1, bloom);
+    quad([u, h - b / 2, v - b / 2], [u, h - b / 2, v + b / 2], [u, h + b / 2, v + b / 2], [u, h + b / 2, v - b / 2], 0xffffff, 0.1, bloom);
+    top(u, h, v, b, b, 0xffffff, 0.1, bloom);
+  }
+}
+function wreath(x, y, z, r) {
+  let ring = plate('wreath', 256, 256, (a) => {
+    for (let i = 0; i < 900; i++) {
+      let t = rr(0, TAU),
+        q = rr(66, 102),
+        b = t + rr(-1.2, 1.2),
+        l = rr(10, 23);
+      a.strokeStyle = pick(['#2c5a35', '#3c7343', '#1f4229', '#4c8450', '#dfeaf6']);
+      a.lineWidth = rr(2, 5);
+      a.beginPath();
+      a.moveTo(128 + cos(t) * q, 122 + sin(t) * q);
+      a.lineTo(128 + cos(t) * q + cos(b) * l, 122 + sin(t) * q + sin(b) * l);
+      a.stroke();
+    }
+    for (let i = 0; i < 24; i++) {
+      let t = rr(0, TAU),
+        q = rr(72, 98);
+      dot(a, 128 + cos(t) * q, 122 + sin(t) * q, rr(5, 8), pick(['#e02234', '#f6c64a', '#e02234']));
+    }
+    a.fillStyle = '#d3152c';
+    for (let s of [-1, 1]) {
+      a.beginPath();
+      a.moveTo(128, 206);
+      a.lineTo(128 + s * 50, 180);
+      a.lineTo(128 + s * 46, 226);
+      a.closePath();
+      a.fill();
+      a.beginPath();
+      a.moveTo(128, 206);
+      a.lineTo(128 + s * 36, 252);
+      a.lineTo(128 + s * 14, 252);
+      a.closePath();
+      a.fill();
+    }
+    dot(a, 128, 206, 12, '#ef3a45');
+  });
+  face(x, y, z, r * 2.5, r * 2.5, 0xffffff, 0.34, ring);
+  for (let i = 0; i < 9; i++) {
+    let a = PI * 0.5 + ((i + 0.5) * TAU) / 9;
+    bulb(x + cos(a) * r * 0.82, y + r * 0.06 + sin(a) * r * 0.82, z + 0.03, 0xffc06a, 0.075);
+  }
+}
+function gift(x, y, z, s, i) {
+  let [c, ribbon] = [
+    [0xb3182b, 0xf6e3b0],
+    [0x1d6b3f, 0xe23a3f],
+    [0xe9e2d2, 0xc22236],
+    [0x274f94, 0xe8edf5],
+    [0xc9962f, 0x8c1524],
+  ][i % 5];
+  let h = s * (i % 3 === 1 ? 0.62 : 0.86);
+  swept = 0.25;
+  box(x, y + h / 2, z, s, h, s, c, 0.1);
+  box(x, y + h / 2, z, s * 0.17, h + 0.014, s + 0.014, ribbon, 0.14);
+  box(x, y + h / 2, z, s + 0.014, h + 0.014, s * 0.17, ribbon, 0.14);
+  for (let a of [-1, 1]) {
+    tube([x, y + h, z], [x + a * s * 0.24, y + h + s * 0.2, z], s * 0.03, ribbon, 0.14, 4, s * 0.09);
+    tube([x, y + h, z], [x, y + h + s * 0.16, z + a * s * 0.2], s * 0.03, ribbon, 0.14, 4, s * 0.08);
+  }
+  swept = 0;
+}
+function snowman(x, z, ang, s = 1) {
+  frame(x, z, ang);
+  ball(0, 0.32 * s, 0, 0.4 * s, powder, 0.05, 12, 7);
+  ball(0, 0.86 * s, 0, 0.29 * s, powder, 0.05, 12, 7);
+  let y = 1.27 * s;
+  ball(0, y, 0, 0.215 * s, powder, 0.05, 12, 7);
+  swept = 0.25;
+  for (let a of [-1, 1]) {
+    ball(a * 0.075 * s, y + 0.05 * s, 0.195 * s, 0.023 * s, black, 0, 6, 4);
+    tube([a * 0.25 * s, 0.93 * s, 0], [a * 0.6 * s, 1.2 * s, 0.07 * s], 0.017 * s, 0x4d3528, 0, 5, 0.009 * s);
+    tube([a * 0.48 * s, 1.11 * s, 0.05 * s], [a * 0.53 * s, 1.27 * s, 0.03 * s], 0.01 * s, 0x4d3528, 0, 4, 0.005 * s);
+  }
+  tube([0, y - 0.01 * s, 0.19 * s], [0, y - 0.03 * s, 0.42 * s], 0.034 * s, 0xff7a1f, 0.2, 7, 0.005 * s);
+  for (let i = 0; i < 3; i++) ball(0, (0.76 + i * 0.1) * s, (0.282 - abs(i - 1) * 0.012) * s, 0.024 * s, black, 0, 6, 4);
+  pole(0, 1.06 * s, 0, 0.09 * s, 0.2 * s, 0xc31c30, 0.1, 12, 0.185 * s);
+  box(0.12 * s, 0.94 * s, 0.215 * s, 0.09 * s, 0.27 * s, 0.045 * s, 0xc31c30, 0.1);
+  // Santa hat
+  pole(0, y + 0.115 * s, 0, 0.075 * s, 0.205 * s, 0xf4f4f0, 0.12, 12, 0.2 * s);
+  tube([0, y + 0.18 * s, 0], [0.05 * s, y + 0.42 * s, -0.02 * s], 0.18 * s, 0xc9182c, 0.14, 10, 0.075 * s);
+  tube([0.05 * s, y + 0.42 * s, -0.02 * s], [0.17 * s, y + 0.45 * s, 0], 0.075 * s, 0xc9182c, 0.14, 8, 0.03 * s);
+  ball(0.19 * s, y + 0.43 * s, 0, 0.055 * s, 0xf4f4f0, 0.14, 8, 5);
+  swept = 0;
+  obstacle(0, 0, 0.7 * s, 0.7 * s, 0.6);
+}
+function snowflake(x, y, z, r, c = 0xbfe2ff) {
+  // A lit wire-frame motif, visible from both ends of the street
+  for (let i = 0; i < 6; i++) {
+    let a = (i * PI) / 3 + PI / 6,
+      p = (d, b = a) => [x + cos(b) * d * r, y + sin(b) * d * r, z];
+    tube(p(0), p(1), 0.011, c, 2.2, 3);
+    for (let k = 1; k <= 5; k++) bulb(...p(k / 5), c, 0.1, 2.6);
+    for (let s of [-1, 1]) {
+      let q = p(0.55),
+        e = [q[0] + cos(a + s * 0.95) * r * 0.32, q[1] + sin(a + s * 0.95) * r * 0.32, z];
+      tube(q, e, 0.009, c, 2.2, 3);
+      bulb(...e, c, 0.1, 2.6);
+    }
+  }
+}
+function holidayPoster(a, w, h, i) {
+  if (![1, 2, 7].includes(i)) return;
+  let [bg, fg, head, foot] = {
+    1: ['#10243f', '#ffe7a6', '聖夜祭', '12.24'],
+    2: ['#b3142a', '#fff4dc', 'メリー', 'クリスマス'],
+    7: ['#fff6ea', '#a3142a', 'ケーキ', '予約受付中'],
+  }[i];
+  rect(a, 0, 0, w, h, bg);
+  outline(a, 5, 5, w - 10, h - 10, fg, 2);
+  label(a, head, 64, 28, 31, fg, 108, serif);
+  label(a, foot, 64, 168, 25, fg, 108);
+  if (i === 7) {
+    rect(a, 28, 96, 72, 40, '#f7dfae');
+    rect(a, 28, 110, 72, 7, '#d8354b');
+    rect(a, 25, 86, 78, 16, '#ffffff');
+    for (let k = 0; k < 4; k++) {
+      dot(a, 37 + k * 18, 82, 8, '#dd2438');
+      dot(a, 35 + k * 18, 79, 2, '#ffc0c0');
+    }
+    rect(a, 22, 136, 84, 5, '#c9a35e');
+  } else {
+    for (let k = 0; k < 4; k++) {
+      let y = 56 + k * 20,
+        r = 15 + k * 9;
+      a.fillStyle = i === 1 ? '#2f7d4a' : '#fff4dc';
+      a.beginPath();
+      a.moveTo(64, y - 12);
+      a.lineTo(64 + r, y + 20);
+      a.lineTo(64 - r, y + 20);
+      a.fill();
+    }
+    rect(a, 59, 136, 10, 12, '#7a4a2c');
+    for (let k = 0; k < 11; k++) dot(a, 64 + sin(k * 2.4) * (6 + k * 2.4), 62 + k * 7, 3, ['#ff5148', '#ffd45a', '#6bb8ff'][k % 3]);
+    dot(a, 64, 46, 6, '#ffd45a');
+  }
+}
+function dressFront(w, kind) {
+  // Eave lights, snow on the shop canopy, wreaths, and lit balconies on some of the upper floors
+  let q = w / 2,
+    { dh, balc, floors, setback } = facade,
+    colors = pick([warmLights, warmLights, mixLights, iceLights]),
+    [y, z] = { market: [3.52, 1.2], bar: [3.36, 1.29], shop: [3.36, 0.58] }[front];
+  if (kind === 'bar') colors = warmLights;
+  if (kind === 'market') colors = mixLights;
+  detail(1);
+  if (front === 'market') snowcap(0, 3.557, 0.57, w + 0.28, 1.16, 0.12);
+  else if (front === 'bar') snowcap(0, 3.5, 1.16, w + 0.32, 0.17, 0.08);
+  else snowcap(0, 3.359, 0.246, w - 0.06, 0.56, 0.1);
+  if (kind || chance(0.74)) {
+    let n = max(1, round(w / 1.9));
+    for (let i = 0; i < n; i++)
+      strand([-q + (w * i) / n, y, z], [-q + (w * (i + 1)) / n, y, z], front === 'market' ? 0.1 : 0.17, colors);
+    lamp(0, y - 0.2, z + 0.35, colors === iceLights ? 0xa8d6ff : 0xffa552, 4.2, 0.6);
+  }
+  if (front === 'shop' && chance(0.62)) for (let s of [-1, 1]) wreath(s * (q - 0.119), 1.92, 0.322, 0.17);
+  if (front === 'market') for (let s of [-1, 1]) wreath(s * (q - 0.137), 2.02, 0.765, 0.19);
+  if (front === 'bar' && w > 6.4) for (let s of [-1, 1]) wreath(s * (min(w - 0.7, 4.46) / 2 + 0.44), 2.89, 0.17, 0.27);
+  let shift = (j) => (j === floors - 1 ? -setback : 0);
+  if (balc) {
+    for (let j = 0; j < min(floors, 4); j++)
+      if (chance(0.42)) {
+        let set = pick([warmLights, mixLights, iceLights]),
+          n = max(2, round(w / 1.6)),
+          v = 3.5 + dh * j + 0.98;
+        for (let i = 0; i < n; i++)
+          strand([-q + (w * i) / n, v, shift(j) + 1.09], [-q + (w * (i + 1)) / n, v, shift(j) + 1.09], 0.2, set, 0.2);
+      }
+  } else if (chance(0.36)) {
+    let set = pick([warmLights, iceLights]),
+      top = 3.62 + dh * (floors - (setback > 1 ? 1 : 0)) - 0.2;
+    for (let s of [-1, 1]) strand([s * (q - 0.02), 3.7, 0.1], [s * (q - 0.02), top, 0.1], 0, set, 0.24, 0.11, false);
+    strand([-q, top, 0.2], [q, top, 0.2], 0, set, 0.24, 0.11, false);
+  }
+  detail(0);
+}
+function paintRuts() {
+  // Wheel tracks: white is trodden down to wet asphalt, black stays under fresh snow
+  let c = ruts;
+  c.lineCap = 'round';
+  c.strokeStyle = '#fff';
+  let track = (vertical, at, from, to, width) => {
+    for (let [w, alpha] of [
+      [width * 1.7, 0.3],
+      [width, 0.62],
+    ]) {
+      c.globalAlpha = alpha;
+      c.lineWidth = w;
+      c.beginPath();
+      for (let v = from; v <= to; v += 2) {
+        let u = at + 0.13 * sin(v * 0.21 + at) + 0.07 * sin(v * 0.57 + at * 3);
+        if (vertical) c.lineTo(u, v);
+        else c.lineTo(v, u);
+      }
+      c.stroke();
+    }
+  };
+  for (let x of [-77.3, -73.7, 55.6, 59.4])
+    for (let s of [-0.78, 0.78]) track(true, x + s, -112, 110, 0.5);
+  for (let x of [-50, 84]) for (let s of [-0.78, 0.78]) track(true, x + s, -112, 110, 0.42);
+  for (let [a, b] of [
+    [-112, 38],
+    [53, 110],
+  ])
+    for (let s of [-1.02, 1.02]) track(true, 0.06 + s, a, b, 1.05);
+  for (let z of [-81.5, -51.5, 16.6, 78.5]) for (let s of [-0.8, 0.8]) track(false, z + s, -110, 111, 0.45);
+  for (let z of [-11]) for (let s of [-0.8, 0.8]) track(false, z + 1.1 + s, -110, 111, 0.45);
+  for (let x of [-25, 26]) track(true, x, -112, 110, 0.6);
+  c.globalAlpha = 1;
+}
+function mainTree(x, z) {
+  // The town tree, closing the south end of the main street
+  begin(x, z);
+  frame(x, z);
+  pole(0, 0, 0, 0.46, 2.02, 0x696773, 0, 20, 1.94);
+  disc(0, 0.46, 0, 1.94, 0x696773, 0, 20, null, true);
+  pole(0, 0.4, 0, 1.5, 0.24, 0x4d3528, 0, 9);
+  aside(77, () => {
+    fir(0, 1.12, 0, 9.4, 2.85, { sides: 17, tiers: 13, lights: 560, colors: [0xffb45c, 0xff3b30, 0xffc98a, 0x35e070, 0xffb45c, 0x4aa3ff], size: 0.16 });
+    for (let i = 0; i < 96; i++) {
+      let t = (i + 0.5) / 96,
+        a = i * 2.39996,
+        r = 2.85 * pow(1 - t, 0.9) * 0.97 + 0.03;
+      swept = 0.25;
+      ball(sin(a) * r, 1.02 + 9.2 * t, cos(a) * r, rr(0.09, 0.14), [0xd3182f, 0xe9b13a, 0xd9e4f2, 0x2f6fd0][i % 4], 0.22, 7, 5);
+      swept = 0;
+    }
+  });
+  star(0, 10.95, 0, 0.62, 0xffd873, 4.6);
+  glow(0, 10.95, 0.1, 0xffc451, 3.4, 1.6);
+  glow(0, 5, 0, 0xffa040, 7.5, 0.34);
+  for (let i = 0; i < 8; i++) {
+    let a = (i * TAU) / 8 + 0.2;
+    lamp(sin(a) * 3.1, 1.25, cos(a) * 3.1, [0xffa552, 0xffb870, 0xff7a4a, 0xffc98a][i % 4], 5.4, 0.62);
+    lamp(sin(a) * 2.7, 4.4, cos(a) * 2.7, 0xffb870, 3.7, 0.72);
+    lamp(sin(a + 0.4) * 1.7, 7.7, cos(a + 0.4) * 1.7, 0xffb870, 3.1, 0.72);
+  }
+  detail(1);
+  for (let i = 0; i < 17; i++) {
+    let a = (i * TAU) / 17 + 0.13,
+      s = 0.3 + 0.2 * abs(sin(i * 5.1)),
+      r = 2.42 + 0.17 * sin(i * 2.7);
+    frame(x + sin(a) * r, z + cos(a) * r, a);
+    gift(0, 0, 0, s, i);
+    if (i % 3 === 0) gift(0.03, s * (i % 3 === 1 ? 0.62 : 0.86), 0, s * 0.62, i + 2);
+  }
+  frame(x, z);
+  obstacle(0, 0, 5.3, 3.2, 0.3);
+  obstacle(0, 0, 3.2, 5.3, 0.3);
+  for (let s of [-1, 1]) {
+    frame(x + s * 6.3, z, -s * PI * 0.5);
+    bench(0, 0);
+  }
+  snowman(x - 3.5, z - 3.1, -2.5, 1.12);
+  snowman(x - 4.35, z - 2.3, -2.2, 0.72);
+  end(150);
+}
+function arch(x, z) {
+  begin(x, z);
+  let title = sign('メリークリスマス', '#a3142a', '#fff1cf', false, 1, 'M E R R Y   C H R I S T M A S');
+  for (let turn of [0, PI]) {
+    frame(x, z, turn);
+    face(0, 5.18, 0.16, 4.3, 1.02, 0xffffff, 1.15, title);
+    for (let s of [-1, 1]) {
+      face(s * 2.84, 5.18, 0.155, 1.34, 0.98, 0x1f7a45, 0.55);
+      snowflake(s * 2.84, 5.18, 0.18, 0.37, 0xeaf4ff);
+      wreath(s * 3.52, 2.55, 0.2, 0.3);
+      strand([s * 3.52, 0.5, 0.2], [s * 3.52, 4.6, 0.2], 0, warmLights, 0.2, 0.11, false);
+    }
+    strand([-3.6, 4.6, 0.2], [3.6, 4.6, 0.2], 0, warmLights, 0.2, 0.11, false);
+    strand([-3.6, 5.76, 0.2], [3.6, 5.76, 0.2], 0, warmLights, 0.2, 0.11, false);
+    lamp(0, 4.3, 1.1, 0xff9f62, 6.5, 0.9);
+  }
+  frame(x, z);
+  box(0, 5.18, 0, 7.34, 1.13, 0.3, 0x3c1a20);
+  snowcap(0, 5.745, 0, 7.4, 0.36, 0.13);
+  for (let s of [-1, 1]) {
+    box(s * 3.52, 2.36, 0, 0.3, 4.72, 0.3, 0x7d1a28, 0.05);
+    obstacle(s * 3.52, 0, 0.34, 0.34, 0.6);
+  }
+  star(0, 6.42, 0, 0.5, 0xffd873, 3.6);
+  glow(0, 6.42, 0.1, 0xffc451, 2.4, 1.3);
+  end(150);
+}
+function lightVault(x, from, to) {
+  // Arches of cold light over the narrow east alley
+  begin(x, (from + to) / 2);
+  frame(x, 0);
+  for (let z = from, i = 0; z <= to; z += 1.25, i++) {
+    let old = null,
+      R = 1.42;
+    for (let k = 0; k <= 26; k++) {
+      let a = (PI * k) / 26,
+        p = [cos(a) * R, 2.5 + sin(a) * R, z];
+      if (old && k % 2 === 0) {
+        tube(old, p, 0.012, metal, 0, 3);
+        old = p;
+      } else if (!old) old = p;
+      bulb(...p, iceLights[(k + i) % 2], 0.12, 3);
+    }
+    if (i % 2 === 0) lamp(0, 3.1, z, 0x9fcfff, 4.4, 0.78);
+  }
+  end();
+}
+function garlands() {
+  for (let [i, z] of [5.35, -3.5, -9.4, -17.6, -23.4, -31, -37.4, -43.6, 25.4, 31.2, 36.8].entries()) {
+    begin(0, z);
+    frame(0, z);
+    let y = 6.05,
+      off = i ? 2 : 1.35,
+      colors = [warmLights, mixLights][i % 2];
+    strand([-4.7, y, 0], [0, y - 0.62, 0], 0.34, colors, 0.2, 0.13);
+    strand([0, y - 0.62, 0], [4.85, y, 0], 0.34, colors, 0.2, 0.13);
+    // Ornaments hang left and right so the axis to the tower and the town tree stays open
+    for (let s of [-1, 1]) {
+      if (i % 2) {
+        star(s * off, y - 1.06, 0, 0.3, 0xffd06a, 2.6);
+        glow(s * off, y - 1.06, 0.05, 0xffb84a, 1.3, 0.7);
+      } else {
+        snowflake(s * off, y - 1.12, 0, 0.4);
+        glow(s * off, y - 1.12, 0.05, 0x9fd0ff, 1.5, 0.5);
+      }
+      lamp(s * 2.3, y - 0.6, 0, 0xffa95c, 5.8, 0.62);
+    }
+    end(75);
+  }
+}
+function christmas() {
+  seed = 1225;
+  paintRuts();
+  // Visitors have trodden the snow thin around the town tree
+  ellipse(ruts, 0.1, 45, 6.4, 6.4, '#4a4a4a', 1);
+  garlands();
+  arch(0.07, 19.45);
+  mainTree(0.1, 45);
+  lightVault(26, 20.2, 40.2);
+  // A smaller tree by the crossing, in view from the first step
+  begin(-4.7, -12.2);
+  frame(-4.7, -12.2);
+  pole(0, 0, 0, 0.42, 0.62, 0x7a4a2c, 0.04, 12, 0.7);
+  pole(0, 0.4, 0, 0.8, 0.12, 0x4d3528, 0, 8);
+  fir(0, 0.86, 0, 4.9, 1.55, { sides: 13, tiers: 8, lights: 210, colors: [0xffb45c, 0xff3b30, 0xffb45c, 0x35e070, 0xffc98a], size: 0.14 });
+  star(0, 6.02, 0, 0.36, 0xffd873, 4.2);
+  glow(0, 6.02, 0.1, 0xffc451, 2.2, 1.4);
+  glow(0, 3, 0, 0xffa040, 3.6, 0.3);
+  for (let i = 0; i < 5; i++) {
+    let a = (i * TAU) / 5;
+    lamp(sin(a) * 1.9, 1.3, cos(a) * 1.9, 0xffa552, 4.4, 0.7);
+    lamp(sin(a) * 1.4, 3.6, cos(a) * 1.4, 0xffb870, 3, 0.7);
+  }
+  for (let i = 0; i < 6; i++) {
+    let a = (i * TAU) / 6 + 0.4;
+    gift(sin(a) * 1.05, 0, cos(a) * 1.05, 0.3 + 0.05 * (i % 3), i);
+  }
+  obstacle(0, 0, 2.5, 2.5, 0.35);
+  snowman(2.62, 0.7, 0.5, 0.95);
+  snowman(-42.2, 17.6, 2.75, 1.05);
+  snowman(16.9, 50.9, 3.4, 1.05);
+  snowman(71.2, -5.4, 3.3, 1.05);
+  end(90);
+  footprints();
+  lightBulbs();
+}
+function lightBulbs() {
+  let g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(bulbs.pos, 3));
+  g.setAttribute('tint', new T.Float32BufferAttribute(bulbs.tint, 3));
+  g.setAttribute('props', new T.Float32BufferAttribute(bulbs.props, 2));
+  let mesh = new T.Points(
+    g,
+    shader(
+      `uniform float time;uniform vec2 uRes;attribute vec3 tint;attribute vec2 props;varying vec3 c;
+ void main(){vec4 v=viewMatrix*vec4(position,1.);float d=-v.z;v.z+=.04;
+ float beat=sin(time*(.7+1.3*props.y)+props.y*61.);
+ float s=props.x*uRes.y/max(.2,d);
+ c=tint*(.72+.28*beat)*exp(-d*.017)*min(1.,s/1.7);
+ gl_PointSize=clamp(s,1.7,72.);gl_Position=projectionMatrix*v;}`,
+      `varying vec3 c;void main(){float d=length(gl_PointCoord*2.-1.);float a=max(0.,1.-d);
+ gl_FragColor=vec4(c*(smoothstep(.62,.84,a)+.3*a*a*a),1.);}`,
+      {},
+      { depthWrite: false, transparent: true, blending: T.AdditiveBlending },
+    ),
+  );
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  scene.add(mesh);
+}
+function snowfall() {
+  // One box of flakes follows the walker and wraps around, tinted by the light beneath each flake
+  let pos = [],
+    props = [];
+  for (let i = 0; i < 16000; i++) {
+    pos.push(rand(), rand(), rand());
+    props.push(pow(rand(), 2.2), rand());
+  }
+  let g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('props', new T.Float32BufferAttribute(props, 2));
+  flakes = new T.Points(
+    g,
+    shader(
+      `uniform float time;uniform vec2 uRes;uniform sampler2D spill;attribute vec2 props;varying vec4 c;
+ void main(){vec3 p=position*vec3(44.,14.,44.);
+ float w=props.y*6.283;
+ p.x+=time*(.32+.25*props.y)+.34*sin(time*.8+w);p.z+=.3*cos(time*.63+w*3.);
+ p.y=mod(p.y-time*(.62+.72*props.x),14.);
+ p.xz=mod(p.xz-cameraPosition.xz+22.,44.)-22.+cameraPosition.xz;
+ vec4 v=viewMatrix*vec4(p,1.);float d=-v.z;
+ vec3 l=texture2D(spill,p.xz/242.+.5).rgb;
+ float s=(.026+.034*props.x)*uRes.y/max(.3,d);
+ c.rgb=vec3(.29,.34,.45)+l*l*1.2*exp(-p.y*.2);
+ c.a=smoothstep(.3,1.3,d)*(1.-smoothstep(16.,22.,d))*min(1.,s*s/2.6);
+ if(abs(p.z+51.55)<1.9&&p.y<5.3)c.a=0.;
+ gl_PointSize=clamp(s,1.6,22.);gl_Position=projectionMatrix*v;}`,
+      `varying vec4 c;void main(){float a=max(0.,1.-length(gl_PointCoord*2.-1.));gl_FragColor=vec4(c.rgb,c.a*min(1.,a*2.));}`,
+      {},
+      { depthWrite: false, transparent: true, blending: T.AdditiveBlending },
+    ),
+  );
+  flakes.frustumCulled = false;
+  flakes.renderOrder = 3;
+  scene.add(flakes);
+}
+function footprints() {
+  let n = 220,
+    idx = [];
+  for (let i = 0; i < n; i++) idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+  let g = new T.BufferGeometry(),
+    corner = [];
+  for (let i = 0; i < n; i++) corner.push(-1, -1, 1, -1, 1, 1, -1, 1);
+  g.setIndex(idx);
+  g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(n * 12), 3));
+  g.setAttribute('corner', new T.Float32BufferAttribute(corner, 2));
+  g.setAttribute('born', new T.Float32BufferAttribute(new Float32Array(n * 4).fill(-999), 1));
+  let mesh = new T.Mesh(
+    g,
+    shader(
+      `uniform float time;attribute vec2 corner;attribute float born;varying vec2 q,p;varying float fade;
+ void main(){q=corner;p=position.xz;fade=1.-smoothstep(80.,130.,time-born);gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+      air +
+        `
+ uniform sampler2D paint,rutMap;varying vec2 q,p;varying float fade;
+ void main(){
+ vec3 grain=texture2D(ntex,p*.415).rgb,bumps=texture2D(ntex,p*.123).rgb,m=texture2D(ntex,p*.046).rgb;
+ vec2 pos=p/242.+.5;
+ float snow=snowAt(grain,bumps,m,texture2D(paint,pos).g,texture2D(rutMap,pos).r);
+ float sole=length((q-vec2(0.,.33))/vec2(.8,.62)),heel=length((q-vec2(0.,-.62))/vec2(.62,.34));
+ float d=min(sole,heel);
+ float dent=1.-smoothstep(.72,.95,d);
+ float tread=.86+.14*sin(q.y*27.);
+ gl_FragColor=vec4(snowLit(texture2D(spill,pos).rgb,0.)*.34*tread,dent*.86*snow*fade);
+ }`,
+      { paint: uniform(groundMap), rutMap: uniform(rutMap) },
+      { depthWrite: false, transparent: true },
+    ),
+  );
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  scene.add(mesh);
+  prints = { mesh, n, next: 0 };
+}
+function footprint(side, t) {
+  let { mesh, n } = prints,
+    speed = hypot(player.vx, player.vz);
+  if (speed < 0.05) return;
+  let fx = player.vx / speed,
+    fz = player.vz / speed,
+    cx = player.x - fz * side * 0.105,
+    cz = player.z + fx * side * 0.105,
+    { position, born } = mesh.geometry.attributes,
+    j = prints.next * 4;
+  prints.next = (prints.next + 1) % n;
+  for (let [i, [u, v]] of [
+    [-0.066, -0.17],
+    [0.066, -0.17],
+    [0.066, 0.17],
+    [-0.066, 0.17],
+  ].entries()) {
+    position.setXYZ(j + i, cx - fz * u + fx * v, 0.012, cz + fx * u + fz * v);
+    born.setX(j + i, t);
+  }
+  position.needsUpdate = born.needsUpdate = true;
+}
+// Public-domain carols for a music box: "Silent Night" (Gruber, 1818) and "Jingle Bells" (Pierpont, 1857).
+// Each line is one 7.84 s phrase: beats, two pad chords, then note/length pairs in F major.
+const carols = (() => {
+  const F = [41, 48, 53, 57, 60],
+    C = [36, 43, 52, 55, 58],
+    B = [34, 41, 50, 53, 58],
+    G = [31, 43, 50, 53, 59],
+    hush = [72, 1.5, 74, 0.5, 72, 1, 69, 3],
+    mild = [74, 2, 74, 1, 77, 1.5, 76, 0.5, 74, 1, ...hush],
+    ring = [81, 1, 81, 1, 81, 2, 81, 1, 81, 1, 81, 2, 81, 1, 84, 1, 77, 1.5, 79, 0.5, 81, 4],
+    sleigh = [82, 1, 82, 1, 82, 1.5, 82, 0.5, 82, 1, 81, 1, 81, 1, 81, 0.5, 81, 0.5];
+  return [
+    [12, F, F, [...hush, ...hush]],
+    [12, C, F, [79, 2, 79, 1, 76, 3, 77, 2, 77, 1, 72, 3]],
+    [12, B, F, mild],
+    [12, B, F, mild],
+    [12, C, F, [79, 2, 79, 1, 82, 1.5, 79, 0.5, 76, 1, 77, 3, 81, 3]],
+    [12, C, F, [77, 1.5, 72, 0.5, 69, 1, 72, 1.5, 70, 0.5, 67, 1, 65, 6]],
+    [12, B, F, []],
+    [16, F, F, ring],
+    [16, B, G, [...sleigh, 81, 1, 79, 1, 79, 1, 81, 1, 79, 2, 84, 2]],
+    [16, F, F, ring],
+    [16, B, F, [...sleigh, 84, 1, 84, 1, 82, 1, 79, 1, 77, 4]],
+    [12, B, F, []],
+  ];
+})();
+function pad(note, t, duration, vel, pan) {
+  let chan = ac.createStereoPanner(),
+    g = gain(0, chan);
+  chan.pan.value = pan;
+  chan.connect(pads);
+  chan.connect(verb);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vel, t + 1.1);
+  g.gain.linearRampToValueAtTime(vel * 0.7, t + duration - 2.2);
+  g.gain.linearRampToValueAtTime(0, t + duration);
+  let base = 440 * pow(2, (note - 69) / 12);
+  for (let [k, v] of [
+    [1, 0.73],
+    [0.9981, 0.5],
+    [2, 0.1],
+  ])
+    osc(base * k, t, gain(v, g)).stop(t + duration + 0.02);
+}
+function carol(t) {
+  let [beats, a, b, melody] = carols[carolStep++ % carols.length],
+    beat = 7.84 / beats,
+    at = t;
+  a.forEach((n, i) => pad(n, t + i * 0.05, 5.6, i < 2 ? 0.06 : 0.034, (i - 2) * 0.32));
+  b.forEach((n, i) => pad(n, t + 3.92 + i * 0.05, 5.6, i < 2 ? 0.06 : 0.034, (2 - i) * 0.32));
+  for (let i = 0; i < melody.length; i += 2) {
+    let len = melody[i + 1] * beat;
+    voice(melody[i], at + rr(0, 0.016), max(1.9, len + 1.5), rr(0.052, 0.066), rr(-0.28, 0.28), true);
+    at += len;
+  }
+  // Sleigh bells keep a soft pulse under the livelier tune
+  if (beats === 16)
+    for (let i = 0; i < 16; i++)
+      for (let f of [5200, 7400, 9100]) noiseHit(t + i * beat, f, 9, i % 2 ? 0.05 : 0.085, 0.003, 0.13, pads);
+}
+
 // Web Audio soundscape
 // A small, continuously generated stereo soundscape.
 let ac,
@@ -7171,12 +8004,20 @@ function startSound() {
     pads = gain(tuning.music, master);
     noiseClip = buffer(2, () => Math.random() * 2 - 1);
     let rain = buffer(8, () => Math.random() * 2 - 1, 2);
-    for (let [type, f, q, v] of [
-      ['lowpass', 245, 0.6, 0.42],
-      ['bandpass', 980, 0.46, 0.047],
-      ['highpass', 4100, 0.7, 0.008],
-    ]) {
-      playBuffer(rain, filter(f, type, q, gain(v, amb)), t, true, rr(0, 7));
+    for (let [type, f, q, v] of xmas
+      ? [
+          ['lowpass', 210, 0.6, 0.27],
+          ['bandpass', 620, 0.5, 0.03],
+        ]
+      : [
+          ['lowpass', 245, 0.6, 0.42],
+          ['bandpass', 980, 0.46, 0.047],
+          ['highpass', 4100, 0.7, 0.008],
+        ]) {
+      let level = gain(v, amb);
+      playBuffer(rain, filter(f, type, q, level), t, true, rr(0, 7));
+      // Snow hushes the street: no rain hiss, only a wind that swells and fades
+      if (xmas) osc(rr(0.05, 0.09), t, gain(v * 0.45, level.gain));
     }
     // Diffuse patter of roof runoff
     let patter = buffer(13, () => 0, 2);
@@ -7193,7 +8034,7 @@ function startSound() {
         }
       }
     }
-    playBuffer(patter, gain(0.38, amb), t, true);
+    if (!xmas) playBuffer(patter, gain(0.38, amb), t, true);
     for (let j = 0; j < 5; j++) {
       let amp = gain(0, amb),
         p = space(0, 1.53, 0, amp, 1.65),
@@ -7267,6 +8108,10 @@ function voice(note, t, duration, vel, pan, bell = false) {
   }
 }
 function music(t) {
+  if (xmas) {
+    carol(t);
+    return;
+  }
   const harmony = [
     [38, 45, 53, 57, 64],
     [34, 41, 50, 53, 60],
@@ -7301,6 +8146,14 @@ function footsteps(side) {
     p = ac.createStereoPanner();
   p.pan.value = side * 0.19;
   p.connect(amb);
+  if (xmas) {
+    // Packed snow: a dull press followed by a scatter of fine creaks
+    noiseHit(t, rr(95, 150), 0.8, 0.78, 0.014, 0.19, p);
+    noiseHit(t + 0.03, rr(520, 880), 0.9, 0.3, 0.03, 0.16, p);
+    for (let i = 0; i < 15; i++)
+      noiseHit(t + rr(0.01, 0.2), rr(1100, 3600), 1.7, rr(0.05, 0.17), 0.002, rr(0.015, 0.05), p);
+    return;
+  }
   noiseHit(t, rr(106, 174), 0.77, 1.21, 0.014, 0.275, p);
   noiseHit(t + 0.055, rr(360, 760), 0.51, 0.37, 0.029, 0.202, p);
   noiseHit(t + 0.08, rr(1600, 2400), 0.69, 0.097, 0.016, 0.24, p);
@@ -7354,7 +8207,7 @@ function audioFrame(x, y, z, yaw) {
       v.amp.gain.setTargetAtTime(v.src ? clamp(1 - v.src.d2 / 144) * 0.87 : 0, t, 0.2);
     }
   }
-  if (nextDrop < t) {
+  if (!xmas && nextDrop < t) {
     nextDrop = t + rr(0.15, 1.15);
     let closest = null,
       dist = 135;
@@ -7407,6 +8260,11 @@ function syncUI() {
   el('waves').style.display = tuning.muted ? 'none' : '';
   el('cross').style.display = tuning.muted ? '' : 'none';
   el('mute').setAttribute('aria-pressed', tuning.muted ? 'true' : 'false');
+  for (let b of el('maps').children) {
+    let on = (b.dataset.map === 'christmas') === xmas;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
   el('pixels').textContent = rw + ' × ' + rh;
   Array.from(el('quality').children).forEach((b, i) => {
     b.classList.toggle('active', i === tuning.quality);
@@ -7552,6 +8410,14 @@ function press(e) {
     keys.add(k);
   }
 }
+function chooseMap(name) {
+  if ((name === 'christmas') === xmas) return;
+  // The whole city is baked at load time, so switching maps reloads with the other URL
+  let url = new URL(location.href);
+  if (name === 'christmas') url.searchParams.set('map', name);
+  else url.searchParams.delete('map');
+  location.replace(url);
+}
 function bind() {
   el('start').onclick = start;
   el('pause').onclick = pause;
@@ -7560,6 +8426,7 @@ function bind() {
   el('settings').onclick = (e) => {
     if (e.target === el('settings')) showSettings(false);
   };
+  for (let b of el('maps').children) b.onclick = () => chooseMap(b.dataset.map);
   el('mute').onclick = hush;
   el('full').onclick = fullscreen;
   el('quiet').onclick = clean;
@@ -7702,7 +8569,10 @@ function update(dt, t) {
       travel = hypot(x - p.x, z - p.z);
       let old = floor(stepPhase / PI);
       stepPhase += (travel * PI) / (speed > 2.6 ? 0.938 : 0.827);
-      if (floor(stepPhase / PI) !== old) footsteps(old % 2 ? 1 : -1);
+      if (floor(stepPhase / PI) !== old) {
+        footsteps(old % 2 ? 1 : -1);
+        if (xmas) footprint(old % 2 ? 1 : -1, t);
+      }
       nearSeat = null;
       let dist = 2.24;
       for (let s of seats) {
